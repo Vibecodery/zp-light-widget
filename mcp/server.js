@@ -28,7 +28,7 @@ function powerWindows(st, now) {
   if (st.tomorrow?.intervals) for (const iv of st.tomorrow.intervals) outages.push([1440 + iv.start, 1440 + iv.end]);
   outages.sort((a, b) => a[0] - b[0]);
 
-  const HORIZON = 2880; // конец завтрашнего дня
+  const HORIZON = st.tomorrow ? 2880 : 1440; // до кінця завтра (якщо графік на завтра вже є) або до кінця сьогодні
   const windows = [];
   let cursor = nowAbs;
   for (const [s, e] of outages) {

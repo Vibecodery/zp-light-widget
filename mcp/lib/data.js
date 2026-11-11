@@ -167,7 +167,12 @@ let fetching = null;
 
 /** Актуальные посты: спільний кеш → при протуханні сам качає сторінку. */
 export async function getData() {
-  if (!mem) mem = readWidgetCache();
+  if (!process.env.ZP_WIDGET_MOCK) {
+    const disk = readWidgetCache();
+    if (disk && (!mem || !mem.fetchedAt || (disk.fetchedAt && disk.fetchedAt > mem.fetchedAt))) {
+      mem = disk;
+    }
+  }
   const now = nowLocal();
   const ageMs = mem && mem.fetchedAt ? Math.abs(now - mem.fetchedAt) : Infinity;
 
