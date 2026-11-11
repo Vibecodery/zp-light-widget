@@ -1,0 +1,18 @@
+# .NET / WPF build artifacts & root published binaries
+bin/
+obj/
+*.exe
+*.dll
+*.pdb
+*.deps.json
+*.runtimeconfig.json
+*.user
+*.suo
+
+# Node / MCP
+node_modules/
+npm-debug.log*
+
+# Logs & screenshots
+*.log
+shots/

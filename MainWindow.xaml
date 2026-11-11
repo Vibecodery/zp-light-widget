@@ -1,0 +1,429 @@
+<Window x:Class="ZpLightWidget.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Світло Запоріжжя" Width="412" Height="292"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True"
+        FontFamily="Segoe UI" Foreground="#F4F7FF"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType">
+
+    <Window.Resources>
+        <!-- Кнопка-іконка -->
+        <Style x:Key="IconBtn" TargetType="Button">
+            <Setter Property="Width" Value="26"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Root" CornerRadius="9" Background="#12FFFFFF"
+                                BorderBrush="#1FFFFFFF" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="#24FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.7"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Перемикач -->
+        <Style x:Key="Switch" TargetType="ToggleButton">
+            <Setter Property="Width" Value="38"/>
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Grid>
+                            <Border x:Name="Track" CornerRadius="11" Background="#1FFFFFFF"
+                                    BorderBrush="#24FFFFFF" BorderThickness="1"/>
+                            <Ellipse x:Name="Thumb" Width="16" Height="16" Fill="White"
+                                     HorizontalAlignment="Left" VerticalAlignment="Center" Margin="3,0,0,0">
+                                <Ellipse.RenderTransform>
+                                    <TranslateTransform x:Name="ThumbT"/>
+                                </Ellipse.RenderTransform>
+                                <Ellipse.Effect>
+                                    <DropShadowEffect BlurRadius="4" ShadowDepth="1" Opacity="0.4"/>
+                                </Ellipse.Effect>
+                            </Ellipse>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="#C23DDC97"/>
+                                <Setter TargetName="Track" Property="BorderBrush" Value="#00FFFFFF"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ThumbT" Storyboard.TargetProperty="X" To="16" Duration="0:0:0.18"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ThumbT" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.18"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Слайдер -->
+        <Style x:Key="GlassSlider" TargetType="Slider">
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid VerticalAlignment="Center" Background="Transparent">
+                            <Border Height="4" CornerRadius="2" Background="#24FFFFFF"/>
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="4" CornerRadius="2" Background="#66FFFFFF"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Background="Transparent"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="14" Height="14" Focusable="False">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Ellipse Fill="White" Stroke="#4DFFFFFF" StrokeThickness="1">
+                                                    <Ellipse.Effect>
+                                                        <DropShadowEffect BlurRadius="4" ShadowDepth="1" Opacity="0.4"/>
+                                                    </Ellipse.Effect>
+                                                </Ellipse>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Кнопка «Готово» -->
+        <Style x:Key="DoneBtn" TargetType="Button">
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#0B0F1E"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Root" CornerRadius="12" BorderBrush="#33FFFFFF" BorderThickness="1"
+                                Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.92"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.75"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Border x:Name="Card" CornerRadius="30" BorderThickness="1"
+                BorderBrush="#2EFFFFFF" Background="#8C12192F">
+        <Grid ClipToBounds="True">
+            <!-- Рідкі барви -->
+            <Grid x:Name="BlobsHost">
+                <Ellipse x:Name="Blob1" Width="310" Height="310" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-70,-70,0,0">
+                    <Ellipse.RenderTransform><TranslateTransform x:Name="B1T"/></Ellipse.RenderTransform>
+                    <Ellipse.Fill>
+                        <RadialGradientBrush>
+                            <GradientStop x:Name="B1a" Color="#D92E64FF" Offset="0"/>
+                            <GradientStop x:Name="B1m" Color="#662E64FF" Offset="0.55"/>
+                            <GradientStop x:Name="B1b" Color="#002E64FF" Offset="1"/>
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+                <Ellipse x:Name="Blob2" Width="290" Height="290" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-60,-70">
+                    <Ellipse.RenderTransform><TranslateTransform x:Name="B2T"/></Ellipse.RenderTransform>
+                    <Ellipse.Fill>
+                        <RadialGradientBrush>
+                            <GradientStop x:Name="B2a" Color="#D98A4DFF" Offset="0"/>
+                            <GradientStop x:Name="B2m" Color="#668A4DFF" Offset="0.55"/>
+                            <GradientStop x:Name="B2b" Color="#008A4DFF" Offset="1"/>
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+                <Ellipse x:Name="Blob3" Width="220" Height="220" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="60,30,0,0" Opacity="0.75">
+                    <Ellipse.RenderTransform><TranslateTransform x:Name="B3T"/></Ellipse.RenderTransform>
+                    <Ellipse.Fill>
+                        <RadialGradientBrush>
+                            <GradientStop x:Name="B3a" Color="#8C1FB6C9" Offset="0"/>
+                            <GradientStop x:Name="B3m" Color="#331FB6C9" Offset="0.55"/>
+                            <GradientStop x:Name="B3b" Color="#001FB6C9" Offset="1"/>
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+                <!-- Верхні відблиски скла -->
+                <Rectangle>
+                    <Rectangle.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.7">
+                            <GradientStop Color="#24FFFFFF" Offset="0"/>
+                            <GradientStop Color="#05FFFFFF" Offset="0.4"/>
+                            <GradientStop Color="#00FFFFFF" Offset="0.6"/>
+                        </LinearGradientBrush>
+                    </Rectangle.Fill>
+                </Rectangle>
+                <Rectangle VerticalAlignment="Top" Height="1" Margin="30,0,30,0">
+                    <Rectangle.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                            <GradientStop Color="#00FFFFFF" Offset="0"/>
+                            <GradientStop Color="#66FFFFFF" Offset="0.5"/>
+                            <GradientStop Color="#00FFFFFF" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Rectangle.Fill>
+                </Rectangle>
+            </Grid>
+
+            <!-- Контент -->
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Хедер -->
+                <Grid Margin="16,13,14,0">
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="34" Height="34" CornerRadius="12" Background="#26FFFFFF"
+                                BorderBrush="#3AFFFFFF" BorderThickness="1" VerticalAlignment="Center">
+                            <Border.Effect>
+                                <DropShadowEffect x:Name="BoltGlow" Color="#6EA8FF" BlurRadius="14" ShadowDepth="0" Opacity="0.85"/>
+                            </Border.Effect>
+                            <TextBlock Text="⚡" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="Запоріжжя" FontSize="14.5" FontWeight="SemiBold"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                                <TextBlock Text="черга " FontSize="10.5" Foreground="#99EEF3FF"/>
+                                <TextBlock x:Name="QueueLabel" Text="5.1" FontSize="10.5" FontWeight="SemiBold"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <TextBlock x:Name="GameBadge" Text="🎯" FontSize="10" VerticalAlignment="Center" Margin="0,0,7,0"
+                                   Visibility="Collapsed" ToolTip="Ігровий режим: кліки проходять крізь віджет. Виключити — Ctrl+Alt+L"/>
+                        <Ellipse x:Name="NetDot" Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,8,0">
+                            <Ellipse.Effect><DropShadowEffect x:Name="NetGlow" Color="#6EA8FF" BlurRadius="8" ShadowDepth="0"/></Ellipse.Effect>
+                        </Ellipse>
+                        <Button x:Name="RefreshBtn" Style="{StaticResource IconBtn}" Click="OnRefresh" ToolTip="Оновити зараз">
+                            <Path x:Name="RefreshIcon" Data="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" Stroke="#99EEF3FF" StrokeThickness="2"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13"
+                                  Stretch="Uniform" RenderTransformOrigin="0.5,0.5"/>
+                        </Button>
+                        <Button x:Name="GearBtn" Style="{StaticResource IconBtn}" Click="OnGear" Margin="6,0,0,0" ToolTip="Налаштування">
+                            <Path Data="M12 8.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4zM12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"
+                                  Stroke="#99EEF3FF" StrokeThickness="2" StrokeStartLineCap="Round" Width="13" Height="13" Stretch="Uniform"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Центр: кільце + текст -->
+                <Grid Grid.Row="1" Margin="16,4,14,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="132"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid Width="132" Height="132" VerticalAlignment="Center">
+                        <Ellipse x:Name="RingTrack" Width="124" Height="124" Stroke="#1AFFFFFF" StrokeThickness="7"/>
+                        <Path x:Name="RingPath" StrokeThickness="7" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                            <Path.Stroke>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop x:Name="RingStop1" Color="#6EA8FF"/>
+                                    <GradientStop x:Name="RingStop2" Color="#A88BFF" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Path.Stroke>
+                            <Path.Effect>
+                                <DropShadowEffect x:Name="RingGlow" Color="#6EA8FF" BlurRadius="9" ShadowDepth="0" Opacity="0.95"/>
+                            </Path.Effect>
+                        </Path>
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock x:Name="CountText" Text="--:--:--" FontSize="25" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="CountLabel" Text="завантаження" FontSize="8.5" FontWeight="SemiBold" Foreground="#99EEF3FF"
+                                       HorizontalAlignment="Center" Margin="0,1,0,0"/>
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="14,0,0,0">
+                        <TextBlock x:Name="HeadlineText" Text="Завантаження графіка…" FontSize="15.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="SubText" Text="зчитую zoe.com.ua" FontSize="11" Foreground="#99EEF3FF" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                        <WrapPanel x:Name="ChipsPanel" Margin="0,8,0,0"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Підвал -->
+                <Grid Grid.Row="2" Margin="16,0,16,9">
+                    <Border BorderBrush="#14FFFFFF" BorderThickness="0,1,0,0" Padding="0,6,0,0">
+                        <Grid>
+                            <TextBlock x:Name="UpdText" Text="…" FontSize="9.5" Foreground="#57EEF3FF"/>
+                            <TextBlock Text="zoe.com.ua/outage" FontSize="9.5" Foreground="#57EEF3FF" HorizontalAlignment="Right"/>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- Налаштування -->
+            <Grid x:Name="SettingsPanel" Background="#C90B0E1E" Visibility="Collapsed">
+                <StackPanel Margin="18,12,18,10">
+                    <TextBlock Text="Налаштування" FontSize="14" FontWeight="SemiBold"/>
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="64"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Черга" FontSize="12" Foreground="#99EEF3FF" VerticalAlignment="Center"/>
+                        <TextBox x:Name="QueueInput" Grid.Column="1" Height="30" VerticalAlignment="Center" MaxLength="5"
+                                 FontSize="13" FontWeight="SemiBold" CaretBrush="White" SelectionBrush="#6EA8FF">
+                            <TextBox.Template>
+                                <ControlTemplate TargetType="TextBox">
+                                    <Border x:Name="Bd" CornerRadius="11" Background="#12FFFFFF" BorderBrush="#24FFFFFF" BorderThickness="1">
+                                        <ScrollViewer x:Name="PART_ContentHost" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                            <Setter TargetName="Bd" Property="BorderBrush" Value="#6EA8FF"/>
+                                            <Setter TargetName="Bd" Property="Background" Value="#1CFFFFFF"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </TextBox.Template>
+                        </TextBox>
+                    </Grid>
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="38"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Прозрачність картки" FontSize="12" Foreground="#99EEF3FF" VerticalAlignment="Center"/>
+                        <Slider x:Name="OpacitySlider" Grid.Column="1" Style="{StaticResource GlassSlider}"
+                                VerticalAlignment="Center" Minimum="10" Maximum="80"
+                                SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1"/>
+                        <TextBlock x:Name="OpacityValue" Grid.Column="2" Text="45%" FontSize="12" FontWeight="SemiBold"
+                                   HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="40"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="40"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Сповіщення" FontSize="11" Foreground="#99EEF3FF" VerticalAlignment="Center"
+                                   ToolTip="Сповіщення про відключення (за 10 хв і коли світло дали)"/>
+                        <ToggleButton x:Name="SwNotify" Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="3" Text="Поверх вікон" FontSize="11" Foreground="#99EEF3FF" VerticalAlignment="Center"
+                                   ToolTip="Завжди поверх інших вікон"/>
+                        <ToggleButton x:Name="SwTop" Grid.Column="4" Style="{StaticResource Switch}" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="40"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="40"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Автозапуск" FontSize="11" Foreground="#99EEF3FF" VerticalAlignment="Center"
+                                   ToolTip="Автозапуск із Windows"/>
+                        <ToggleButton x:Name="SwAuto" Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="3" Text="Ігровий режим" FontSize="11" Foreground="#99EEF3FF" VerticalAlignment="Center"
+                                   ToolTip="Кліки проходять крізь віджет. Швидкий перемикач — Ctrl+Alt+L"/>
+                        <ToggleButton x:Name="SwGame" Grid.Column="4" Style="{StaticResource Switch}" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <Button x:Name="DoneBtn" Content="Готово" Style="{StaticResource DoneBtn}" Margin="0,12,0,0" Click="OnDone"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+        </Border>
+
+        <!-- Міні-режим: компактна пігулка для ігор -->
+        <Border x:Name="MiniCard" CornerRadius="18" BorderThickness="1"
+                BorderBrush="#2EFFFFFF" Background="#8C12192F" Visibility="Collapsed">
+            <Grid ClipToBounds="True">
+                <Grid x:Name="MiniHost">
+                    <Ellipse x:Name="MiniBlob" Width="130" Height="130" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-45,-45,0,0" Opacity="0.75">
+                        <Ellipse.Fill>
+                            <RadialGradientBrush>
+                                <GradientStop x:Name="MBa" Color="#D92E64FF" Offset="0"/>
+                                <GradientStop x:Name="MBm" Color="#662E64FF" Offset="0.55"/>
+                                <GradientStop x:Name="MBb" Color="#002E64FF" Offset="1"/>
+                            </RadialGradientBrush>
+                        </Ellipse.Fill>
+                    </Ellipse>
+                    <Rectangle>
+                        <Rectangle.Fill>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.8">
+                                <GradientStop Color="#22FFFFFF" Offset="0"/>
+                                <GradientStop Color="#00FFFFFF" Offset="0.5"/>
+                            </LinearGradientBrush>
+                        </Rectangle.Fill>
+                    </Rectangle>
+                </Grid>
+                <Grid Margin="9,0,10,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="30"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid Width="30" Height="30" VerticalAlignment="Center">
+                        <Ellipse x:Name="MiniRingTrack" Width="26" Height="26" Stroke="#1AFFFFFF" StrokeThickness="3"/>
+                        <Path x:Name="MiniRingPath" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                            <Path.Stroke>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop x:Name="MiniStop1" Color="#6EA8FF"/>
+                                    <GradientStop x:Name="MiniStop2" Color="#A88BFF" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Path.Stroke>
+                            <Path.Effect>
+                                <DropShadowEffect x:Name="MiniGlow" Color="#6EA8FF" BlurRadius="6" ShadowDepth="0" Opacity="0.95"/>
+                            </Path.Effect>
+                        </Path>
+                    </Grid>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
+                        <TextBlock x:Name="MiniCount" Text="--:--:--" FontSize="16" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="MiniLabel" Text="до відключення" FontSize="8.5" Foreground="#AAEEF3FF" Margin="0,1,0,0"/>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

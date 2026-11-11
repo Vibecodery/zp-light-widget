@@ -1,0 +1,10 @@
+{
+  "name": "zp-light-mcp",
+  "version": "1.0.0",
+  "description": "MCP server: Zaporizhzhia power outage schedule (zoe.com.ua) — lets AI clients plan work blocks around blackouts",
+  "type": "module",
+  "main": "server.js",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.12.1"
+  }
+}
