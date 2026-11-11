@@ -96,20 +96,26 @@ function computeState(posts, queue, now = new Date(), nowOverride = null) {
 
   const nowMin = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
 
-  // Поточний інтервал (світла немає)
+  // Поточний інтервал (світла немає, з урахуванням сквозного переходу 24:00 → 00:00 завтра)
   if (today && today.intervals) {
     for (const iv of today.intervals) {
       if (nowMin >= iv.start && nowMin < iv.end && iv.end > iv.start) {
+        let effectiveEnd = iv.end;
+        let displayEnd = iv.end;
+        if (iv.end === 1440 && tomorrow && tomorrow.intervals && tomorrow.intervals.length > 0 && tomorrow.intervals[0].start === 0) {
+          effectiveEnd = 1440 + tomorrow.intervals[0].end;
+          displayEnd = tomorrow.intervals[0].end;
+        }
         return {
           mode: 'off',
           theme: 'off',
-          endAtMin: iv.end,
-          remainingSec: Math.max(0, Math.round((iv.end - nowMin) * 60)),
+          endAtMin: displayEnd,
+          remainingSec: Math.max(0, Math.round((effectiveEnd - nowMin) * 60)),
           label: 'до ввімкнення',
           headline: 'Світла немає',
-          sub: `Світло дадуть о ${pad(Math.floor(iv.end / 60) % 24)}:${pad(iv.end % 60)}`,
+          sub: `Світло дадуть о ${pad(Math.floor(displayEnd / 60) % 24)}:${pad(displayEnd % 60)}`,
           today, tomorrow, todayOffset,
-          ringProgress: (nowMin - iv.start) / (iv.end - iv.start),
+          ringProgress: (nowMin - iv.start) / (effectiveEnd - iv.start),
         };
       }
     }
@@ -188,14 +194,25 @@ function upcomingEvents(posts, queue, now = new Date(), nowOverride = null) {
   const st = computeState(posts, queue, now, nowOverride);
   const events = [];
   const nowMin = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+  const tIvs = st.today?.intervals;
+  const tmIvs = st.tomorrow?.intervals;
+  const midnightBridge = Boolean(
+    tIvs && tIvs.length > 0 && tIvs[tIvs.length - 1].end === 1440 &&
+    tmIvs && tmIvs.length > 0 && tmIvs[0].start === 0
+  );
   for (const day of [st.today, st.tomorrow]) {
     if (!day || !day.intervals) continue;
     const isToday = day === st.today;
     for (const iv of day.intervals) {
+      if (!isToday && midnightBridge && iv.start === 0) {
+        events.push({ type: 'end', atMin: iv.end, isToday: false, startMin: iv.start, endMin: iv.end });
+        continue;
+      }
       if (!isToday || iv.start > nowMin) {
         events.push({ type: 'start', atMin: iv.start, isToday, startMin: iv.start, endMin: iv.end });
       }
-      if (iv.end > nowMin || !isToday) {
+      if (isToday && midnightBridge && iv.end === 1440) continue;
+      if (!isToday || iv.end >= nowMin - 2) {
         events.push({ type: 'end', atMin: iv.end, isToday, startMin: iv.start, endMin: iv.end });
       }
     }

@@ -112,22 +112,29 @@ public static class OutageLogic
         var tomorrow = days.GetValueOrDefault(todayOffset + 1);
         double nowMin = now.Hour * 60 + now.Minute + now.Second / 60.0;
 
-        // Поточний інтервал — світла немає
+        // Поточний інтервал — світла немає (з урахуванням переходу через опівніч 24:00 → 00:00 завтра)
         if (today?.Intervals != null)
         {
             foreach (var iv in today.Intervals)
             {
                 if (nowMin >= iv.Start && nowMin < iv.End && iv.End > iv.Start)
                 {
+                    int effectiveEnd = iv.End;
+                    int displayEnd = iv.End;
+                    if (iv.End == 1440 && tomorrow?.Intervals is { Count: > 0 } && tomorrow.Intervals[0].Start == 0)
+                    {
+                        effectiveEnd = 1440 + tomorrow.Intervals[0].End;
+                        displayEnd = tomorrow.Intervals[0].End;
+                    }
                     return new WidgetState
                     {
                         Mode = "off", Theme = "off",
-                        RemainingSec = Math.Max(0, (int)Math.Round((iv.End - nowMin) * 60)),
+                        RemainingSec = Math.Max(0, (int)Math.Round((effectiveEnd - nowMin) * 60)),
                         Label = "до ввімкнення",
                         Headline = "Світла немає",
-                        Sub = $"Світло дадуть о {FmtHM(iv.End)}",
+                        Sub = $"Світло дадуть о {FmtHM(displayEnd)}",
                         Today = today, Tomorrow = tomorrow, TodayOffset = todayOffset,
-                        RingProgress = (nowMin - iv.Start) / (iv.End - iv.Start),
+                        RingProgress = (nowMin - iv.Start) / (effectiveEnd - iv.Start),
                     };
                 }
             }
@@ -202,20 +209,35 @@ public static class OutageLogic
         return $"{h:00}:{m:00}";
     }
 
-    /** Події для сповіщень: майбутні старт/кінець на сьогодні + завтра. */
+    /** Події для сповіщень: майбутні старт/кінець на сьогодні + завтра (без фальшивого розриву опівночі). */
     public static List<OutageEvent> UpcomingEvents(List<OutagePost> posts, string queue, DateTime now)
     {
         var st = ComputeState(posts, queue, now);
         var list = new List<OutageEvent>();
         double nowMin = now.Hour * 60 + now.Minute + now.Second / 60.0;
+        bool midnightBridge = st.Today?.Intervals is { Count: > 0 } tIvs
+            && tIvs[^1].End == 1440
+            && st.Tomorrow?.Intervals is { Count: > 0 } tmIvs
+            && tmIvs[0].Start == 0;
+
         foreach (var (day, isToday) in new[] { (st.Today, true), (st.Tomorrow, false) })
         {
             if (day?.Intervals == null) continue;
             foreach (var iv in day.Intervals)
             {
+                if (!isToday && midnightBridge && iv.Start == 0)
+                {
+                    // Продовження нічного відключення з 24:00 сьогодні — старт о 00:00 не дублюємо
+                    list.Add(new OutageEvent { Type = "end", AtMin = iv.End, IsToday = false });
+                    continue;
+                }
                 if (!isToday || iv.Start > nowMin)
                     list.Add(new OutageEvent { Type = "start", AtMin = iv.Start, IsToday = isToday });
-                if (iv.End > nowMin || !isToday)
+
+                if (isToday && midnightBridge && iv.End == 1440)
+                    continue; // Не сигналізуємо про «ввімкнення» о 24:00, якщо о 00:00 відключення триває
+
+                if (!isToday || iv.End >= nowMin - 2)
                     list.Add(new OutageEvent { Type = "end", AtMin = iv.End, IsToday = isToday });
             }
         }

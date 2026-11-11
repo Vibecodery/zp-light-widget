@@ -70,13 +70,19 @@ public partial class MainWindow : Window
         InitializeComponent();
         Topmost = _cfg.AlwaysOnTop;
         if (_cfg.MiniMode) ApplyMiniModeVisual(); // старт одразу в міні-пігулці, без мерехтіння
+        RestoreWindowPosition();
         Loaded += OnLoaded;
         Closing += (_, _) => Cleanup();
         MouseLeftButtonDown += (_, e) =>
         {
             if (SettingsPanel.Visibility == Visibility.Visible) return;
             if (e.ClickCount == 2) { ToggleMiniMode(); return; } // подвійний клік — згорнути/розгорнути
-            try { DragMove(); } catch { /* вікно може бути приховано */ }
+            try
+            {
+                DragMove();
+                SaveWindowPosition();
+            }
+            catch { /* вікно може бути приховано */ }
         };
         BlobsHost.SizeChanged += (_, _) =>
             BlobsHost.Clip = new RectangleGeometry(
@@ -153,6 +159,7 @@ public partial class MainWindow : Window
         });
         _notifTimer.Start();
         _calmTimer.Interval = TimeSpan.FromMinutes(Math.Clamp(_cfg.AutoHideMinutes, 1, 720));
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
         _ = Task.Run(FetchLoopAsync);
 
@@ -406,10 +413,37 @@ public partial class MainWindow : Window
         }
     }
 
+    private void RestoreWindowPosition()
+    {
+        if (!_cfg.WindowLeft.HasValue || !_cfg.WindowTop.HasValue) return;
+        double minX = SystemParameters.VirtualScreenLeft;
+        double minY = SystemParameters.VirtualScreenTop;
+        double maxX = Math.Max(minX, minX + SystemParameters.VirtualScreenWidth - Width);
+        double maxY = Math.Max(minY, minY + SystemParameters.VirtualScreenHeight - Height);
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = Math.Clamp(_cfg.WindowLeft.Value, minX, maxX);
+        Top = Math.Clamp(_cfg.WindowTop.Value, minY, maxY);
+    }
+
+    private void SaveWindowPosition()
+    {
+        if (!double.IsFinite(Left) || !double.IsFinite(Top)) return;
+        _cfg.WindowLeft = Math.Round(Left);
+        _cfg.WindowTop = Math.Round(Top);
+        _cfg.Save();
+    }
+
+    private void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == Microsoft.Win32.PowerModes.Resume)
+            Dispatcher.BeginInvoke(() => { Paint(); RefreshNow(); });
+    }
+
     private void Cleanup()
     {
         if (_cleanedUp) return;
         _cleanedUp = true;
+        Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         _cts.Cancel();
         _notifTimer.Stop();
         _uiTimer.Stop();
@@ -426,6 +460,11 @@ public partial class MainWindow : Window
         catch { /* вікно може бути знищено */ }
         _tray?.Dispose();
         _tray = null;
+        if (double.IsFinite(Left) && double.IsFinite(Top))
+        {
+            _cfg.WindowLeft = Math.Round(Left);
+            _cfg.WindowTop = Math.Round(Top);
+        }
         _cfg.Save();
     }
 
@@ -504,7 +543,7 @@ public partial class MainWindow : Window
                 Balloon("⚡ Світло скоро вимкнуть",
                     $"Черга {_cfg.Queue}: о {FmtHM(ev.AtMin)} (за ~{Math.Max(1, (int)Math.Round(minsLeft))} хв)");
             }
-            if (ev.Type == "end" && minsLeft is >= 0 and <= 1 && _notified.Add(key))
+            if (ev.Type == "end" && minsLeft is <= 0 and >= -1.5 && _notified.Add(key))
             {
                 Balloon("💡 Світло дали", $"Черга {_cfg.Queue}: електропостачання відновлено");
             }

@@ -24,6 +24,10 @@ public sealed class Config
     /** Через скільки хвилин «спокою» ховати віджет у трей (1–720). */
     public int AutoHideMinutes { get; set; } = 30;
 
+    /** Збережена позиція вікна на екрані. */
+    public double? WindowLeft { get; set; }
+    public double? WindowTop { get; set; }
+
     private static string Dir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ZpLightWidget");
     private static string FilePath => Path.Combine(Dir, "config.json");
