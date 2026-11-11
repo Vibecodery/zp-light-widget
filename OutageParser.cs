@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -41,8 +42,11 @@ public static partial class OutageParser
     [GeneratedRegex(@"<h2[^>]*>([\s\S]*?)<\/h2>", RegexOptions.IgnoreCase)]
     private static partial Regex H2Re();
 
-    [GeneratedRegex(@"<div[^>]+class\s*=\s*[""'][^""']*\bcontent\b[^""']*[""'][^>]*>([\s\S]*?)<\/div>", RegexOptions.IgnoreCase)]
-    private static partial Regex ContentRe();
+    [GeneratedRegex(@"<div[^>]+class\s*=\s*[""'][^""']*\bcontent\b[^""']*[""'][^>]*>", RegexOptions.IgnoreCase)]
+    private static partial Regex ContentOpenRe();
+
+    [GeneratedRegex(@"<\/?div\b[^>]*>", RegexOptions.IgnoreCase)]
+    private static partial Regex DivTagRe();
 
     [GeneratedRegex(@"(\d{1,2}):(\d{2})\s*[–—-]\s*(\d{1,2}):(\d{2})")]
     private static partial Regex RangeRe();
@@ -61,12 +65,13 @@ public static partial class OutageParser
             var idM = IdRe().Match(am.Groups[1].Value);
             if (!idM.Success) continue;
 
-            var hM = H2Re().Match(am.Groups[2].Value);
+            var body = am.Groups[2].Value;
+            var hM = H2Re().Match(body);
             var title = hM.Success ? CollapseSpaces(StripTags(hM.Groups[1].Value)) : "";
 
-            var cM = ContentRe().Match(am.Groups[2].Value);
-            var text = cM.Success
-                ? string.Join('\n', StripTags(cM.Groups[1].Value)
+            var contentHtml = ExtractContentDiv(body);
+            var text = contentHtml != null
+                ? string.Join('\n', StripTags(contentHtml)
                     .Split('\n').Select(l => CollapseSpaces(l)).Where(l => l.Length > 0))
                 : "";
 
@@ -76,6 +81,9 @@ public static partial class OutageParser
             var queues = new Dictionary<string, List<(int Start, int End)>>();
             foreach (var line in text.Split('\n'))
                 AddQueueLine(queues, line);
+
+            foreach (var key in queues.Keys.ToList())
+                queues[key] = NormalizeRanges(queues[key]);
 
             posts.Add(new OutagePost
             {
@@ -91,7 +99,33 @@ public static partial class OutageParser
         return posts;
     }
 
-    private static void AddQueueLine(Dictionary<string, List<(int, int)>> queues, string rawLine)
+    /** Витягує вміст <div class="...content..."> з урахуванням вкладених <div>...</div>. */
+    private static string? ExtractContentDiv(string body)
+    {
+        var open = ContentOpenRe().Match(body);
+        if (!open.Success) return null;
+        int contentStart = open.Index + open.Length;
+        int depth = 1;
+        foreach (Match tag in DivTagRe().Matches(body, contentStart))
+        {
+            var raw = tag.Value;
+            bool isClose = raw.StartsWith("</", StringComparison.Ordinal);
+            bool selfClosing = !isClose && raw.EndsWith("/>", StringComparison.Ordinal);
+            if (isClose)
+            {
+                depth--;
+                if (depth == 0)
+                    return body.Substring(contentStart, tag.Index - contentStart);
+            }
+            else if (!selfClosing)
+            {
+                depth++;
+            }
+        }
+        return body.Substring(contentStart);
+    }
+
+    private static void AddQueueLine(Dictionary<string, List<(int Start, int End)>> queues, string rawLine)
     {
         var m = QueueLineRe().Match(rawLine.Trim());
         if (!m.Success) return;
@@ -100,17 +134,35 @@ public static partial class OutageParser
         {
             int start = ParseMinutes(rm.Groups[1].Value, rm.Groups[2].Value);
             int end = ParseMinutes(rm.Groups[3].Value, rm.Groups[4].Value);
-            if (end <= start) continue;
+            if (start < 0 || end < 0 || end <= start) continue;
             ranges.Add((start, end));
         }
-        if (ranges.Count > 0 && !queues.ContainsKey(m.Groups[1].Value))
-            queues[m.Groups[1].Value] = ranges;
+        if (ranges.Count == 0) return;
+        var q = m.Groups[1].Value;
+        if (queues.TryGetValue(q, out var existing))
+            existing.AddRange(ranges);
+        else
+            queues[q] = ranges;
+    }
+
+    private static List<(int Start, int End)> NormalizeRanges(List<(int Start, int End)> ranges)
+    {
+        ranges.Sort((a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : a.End.CompareTo(b.End));
+        var merged = new List<(int Start, int End)>(ranges.Count);
+        foreach (var r in ranges)
+        {
+            if (merged.Count > 0 && r.Start <= merged[^1].End)
+                merged[^1] = (merged[^1].Start, Math.Max(merged[^1].End, r.End));
+            else
+                merged.Add(r);
+        }
+        return merged;
     }
 
     private static int ParseMinutes(string hh, string mm)
     {
-        int h = int.Parse(hh), m = int.Parse(mm);
-        if (h > 24 || m > 59) return -1;
+        if (!int.TryParse(hh, out int h) || !int.TryParse(mm, out int m)) return -1;
+        if (h > 24 || m > 59 || (h == 24 && m > 0)) return -1;
         return h * 60 + m; // 24:00 -> 1440
     }
 
@@ -118,7 +170,8 @@ public static partial class OutageParser
     {
         var m = TitleDateRe().Match(title);
         if (!m.Success) return null;
-        return (int.Parse(m.Groups[1].Value), Months[m.Groups[2].Value.ToLowerInvariant()]);
+        if (!int.TryParse(m.Groups[1].Value, out int day) || day is < 1 or > 31) return null;
+        return (day, Months[m.Groups[2].Value.ToLowerInvariant()]);
     }
 
     private static string StripTags(string s)
@@ -134,14 +187,25 @@ public static partial class OutageParser
     private static string CollapseSpaces(string s) =>
         Regex.Replace(s.Trim(), @"\s+", " ");
 
+    private static string SafeCodePoint(int cp, string fallback) =>
+        cp is >= 0 and <= 0x10FFFF && (cp is < 0xD800 or > 0xDFFF)
+            ? char.ConvertFromUtf32(cp)
+            : fallback;
+
     private static string DecodeEntities(string s)
     {
-        s = Regex.Replace(s, @"&#x([0-9a-f]+);", m => char.ConvertFromUtf32(Convert.ToInt32(m.Groups[1].Value, 16)), RegexOptions.IgnoreCase);
-        s = Regex.Replace(s, @"&#(\d+);", m => char.ConvertFromUtf32(int.Parse(m.Groups[1].Value)));
+        s = Regex.Replace(s, @"&#x([0-9a-f]+);", m =>
+            int.TryParse(m.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int cp)
+                ? SafeCodePoint(cp, m.Value)
+                : m.Value, RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"&#(\d+);", m =>
+            int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int cp)
+                ? SafeCodePoint(cp, m.Value)
+                : m.Value);
         var named = new Dictionary<string, string>
         {
             ["amp"] = "&", ["lt"] = "<", ["gt"] = ">", ["quot"] = "\"", ["apos"] = "'", ["nbsp"] = " ",
-            ["mdash"] = "—", ["ndash"] = "–", ["raquo"] = "»", ["laquo"] = "«", ["hellip"] = "…", ["rsquo"] = "’",
+            ["mdash"] = "—", ["ndash"] = "–", ["raquo"] = "»", ["laquo"] = "«", ["hellip"] = "…", ["rsquo"] = "’", ["lsquo"] = "‘",
         };
         return Regex.Replace(s, @"&([a-zA-Z]+);", m =>
             named.TryGetValue(m.Groups[1].Value.ToLowerInvariant(), out var v) ? v : m.Value);

@@ -40,18 +40,29 @@ public static class OutageLogic
 {
     private const int DayMs = 86_400_000; // (не використовується, для наочності доби)
 
-    /** Різниця у днях між «місяць-день» без року, з переходом грудень→січень. */
-    private static int DayOffset((int Day, int Month) @base, (int Day, int Month) md)
+    /** Різниця у календарних днях між «місяць-день» з урахуванням реальної довжини місяців та переходу грудень→січень. */
+    private static int DayOffset((int Day, int Month) @base, (int Day, int Month) md, int refYear = 2026)
     {
-        int baseIdx = @base.Month * 31 + @base.Day;
-        int idx = md.Month * 31 + md.Day;
-        int diff = idx - baseIdx;
-        if (diff > 200) diff -= 372;
-        if (diff < -200) diff += 372;
-        return diff;
+        static DateTime MakeDate(int y, int m, int d)
+        {
+            m = Math.Clamp(m, 1, 12);
+            d = Math.Clamp(d, 1, DateTime.DaysInMonth(y, m));
+            return new DateTime(y, m, d);
+        }
+
+        var baseDate = MakeDate(refYear, @base.Month, @base.Day);
+        int bestDiff = int.MaxValue;
+        for (int y = refYear - 1; y <= refYear + 1; y++)
+        {
+            var cand = MakeDate(y, md.Month, md.Day);
+            int diff = (cand - baseDate).Days;
+            if (Math.Abs(diff) < Math.Abs(bestDiff))
+                bestDiff = diff;
+        }
+        return bestDiff;
     }
 
-    private static Dictionary<int, DayInfo> BuildDays(List<OutagePost> posts, string queue)
+    private static Dictionary<int, DayInfo> BuildDays(List<OutagePost> posts, string queue, int refYear)
     {
         var days = new Dictionary<int, DayInfo>();
         var reference = posts.FirstOrDefault(p => !p.Business && p.Date.HasValue)
@@ -60,7 +71,7 @@ public static class OutageLogic
         {
             if (post.Business) continue;
             int offset = post.Date.HasValue && reference?.Date != null
-                ? DayOffset(reference.Date.Value, post.Date.Value)
+                ? DayOffset(reference.Date.Value, post.Date.Value, refYear)
                 : 0;
             if (offset < -2 || offset > 7) continue; // від'ємні — «вчора» (найновіший пост може бути на завтра)
             if (days.ContainsKey(offset)) continue;  // найсвіжіший пост дня вже збережено
@@ -80,6 +91,7 @@ public static class OutageLogic
     public static WidgetState ComputeState(List<OutagePost> posts, string queue, DateTime now)
     {
         var nowMd = (now.Day, now.Month);
+        int refYear = now.Year;
         var consumer = posts.Where(p => !p.Business).ToList();
         var refPost = consumer.FirstOrDefault(p => p.Date.HasValue) ?? consumer.FirstOrDefault();
 
@@ -87,15 +99,15 @@ public static class OutageLogic
         int todayOffset = 0;
         if (refPost?.Date != null)
         {
-            int newestFromPc = DayOffset(refPost.Date.Value, nowMd);
+            int newestFromPc = DayOffset(refPost.Date.Value, nowMd, refYear);
             if (newestFromPc == 0) todayOffset = 0;               // найновіший пост — сьогодні
             else if (newestFromPc == -1) todayOffset = -1;        // найновіший пост — «завтра»
-            else if (consumer.Any(p => p.Date.HasValue && DayOffset(p.Date.Value, nowMd) == 0))
-                todayOffset = DayOffset(refPost.Date.Value, nowMd);
+            else if (consumer.Any(p => p.Date.HasValue && DayOffset(p.Date.Value, nowMd, refYear) == 0))
+                todayOffset = DayOffset(refPost.Date.Value, nowMd, refYear);
             else todayOffset = 0;                                  // зсув годинника — вважаємо найновіший «сьогодні»
         }
 
-        var days = BuildDays(posts, queue);
+        var days = BuildDays(posts, queue, refYear);
         var today = days.GetValueOrDefault(todayOffset);
         var tomorrow = days.GetValueOrDefault(todayOffset + 1);
         double nowMin = now.Hour * 60 + now.Minute + now.Second / 60.0;
@@ -105,7 +117,7 @@ public static class OutageLogic
         {
             foreach (var iv in today.Intervals)
             {
-                if (nowMin >= iv.Start && nowMin < iv.End)
+                if (nowMin >= iv.Start && nowMin < iv.End && iv.End > iv.Start)
                 {
                     return new WidgetState
                     {

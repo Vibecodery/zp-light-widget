@@ -35,13 +35,21 @@ public static class ScheduleCache
     private static Dictionary<string, List<(int Start, int End)>>? FromDto(Dictionary<string, List<int[]>>? q)
     {
         if (q == null) return null;
-        var res = new Dictionary<string, List<(int, int)>>();
+        var res = new Dictionary<string, List<(int Start, int End)>>();
         foreach (var (key, pairs) in q)
         {
-            var list = new List<(int, int)>();
+            if (pairs == null) continue;
+            var list = new List<(int Start, int End)>();
             foreach (var p in pairs)
-                if (p.Length == 2) list.Add((p[0], p[1]));
-            if (list.Count > 0) res[key] = list;
+            {
+                if (p is { Length: 2 } && p[0] >= 0 && p[1] <= 1440 && p[1] > p[0])
+                    list.Add((p[0], p[1]));
+            }
+            if (list.Count > 0)
+            {
+                list.Sort((a, b) => a.Start.CompareTo(b.Start));
+                res[key] = list;
+            }
         }
         return res;
     }
@@ -67,7 +75,9 @@ public static class ScheduleCache
                 }).ToList(),
             };
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(dto));
+            var tmp = $"{FilePath}.{Environment.ProcessId}.tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(dto));
+            File.Move(tmp, FilePath, overwrite: true);
         }
         catch { /* кеш — не критично */ }
     }
@@ -80,14 +90,18 @@ public static class ScheduleCache
             if (dto?.Posts == null || dto.Posts.Count == 0) return null;
             var posts = dto.Posts.Select(p => new OutagePost
             {
-                Id = p.Id,
-                Title = p.Title,
-                Date = p.Day.HasValue && p.Month.HasValue ? (p.Day.Value, p.Month.Value) : null,
+                Id = p.Id ?? "",
+                Title = p.Title ?? "",
+                Date = p.Day is >= 1 and <= 31 && p.Month is >= 1 and <= 12
+                    ? (p.Day.Value, p.Month.Value)
+                    : null,
                 NoSchedule = p.NoSchedule,
                 Business = p.Business,
                 Queues = FromDto(p.Queues) ?? new Dictionary<string, List<(int, int)>>(),
             }).ToList();
-            var fetchedAt = DateTimeOffset.FromUnixTimeMilliseconds(dto.FetchedAtMs).LocalDateTime;
+            var fetchedAt = dto.FetchedAtMs > 0
+                ? DateTimeOffset.FromUnixTimeMilliseconds(dto.FetchedAtMs).LocalDateTime
+                : (DateTime?)null;
             return (posts, fetchedAt);
         }
         catch

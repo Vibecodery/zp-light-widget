@@ -10,7 +10,10 @@ import { getData, loadQueue, nowLocal } from './lib/data.js';
 import { computeState } from './lib/logic.js';
 
 const PAD = (n) => String(n).padStart(2, '0');
-const HM = (min) => `${PAD(Math.floor(min / 60) % 24)}:${PAD(Math.round(min % 60))}`;
+const HM = (min) => {
+  const total = Math.round(min);
+  return `${PAD(Math.floor(total / 60) % 24)}:${PAD(total % 60)}`;
+};
 const isoAtMin = (baseDay, minutesFromDayStart) => {
   const d = new Date(baseDay);
   d.setHours(0, 0, 0, 0);
@@ -44,6 +47,7 @@ function fmtIv(iv) { return `${HM(iv.start)}–${HM(iv.end)}`; }
 
 function urgencyOf(st) {
   if (st.mode === 'off') return { level: 'off', color: 'red', minutes_left: null };
+  if (st.mode === 'no-info' || st.mode === 'no_info') return { level: 'unknown', color: 'gray', minutes_left: null };
   if (st.mode !== 'armed' || st.remainingSec == null) return { level: 'safe', color: 'green', minutes_left: null };
   const m = st.remainingSec / 60;
   const level = m <= 15 ? 'critical' : m <= 60 ? 'warning' : m <= 120 ? 'notice' : 'safe';
@@ -97,10 +101,11 @@ function buildStatus(data) {
         : st.mode === 'calm' ? `Світло є. ${st.sub}.`
           : `Графік невідомий (немає свіжих даних).`;
 
+  const isNoInfo = st.mode === 'no-info' || st.mode === 'no_info';
   return {
     ...base,
-    light_now: st.mode !== 'off',
-    mode: st.mode === 'off' ? 'light_off' : st.mode === 'armed' ? 'light_on' : st.mode,
+    light_now: isNoInfo ? null : st.mode !== 'off',
+    mode: st.mode === 'off' ? 'light_off' : st.mode === 'armed' ? 'light_on' : isNoInfo ? 'no_info' : st.mode,
     urgency: urg,
     next_event: nextEvent,
     today: day(st.today, 0),
@@ -111,7 +116,8 @@ function buildStatus(data) {
         : urg.level === 'critical' ? 'До отключения <15 мин: завершай операции, сейвься, не стартуй долгие задачи.'
           : urg.level === 'warning' ? 'Осталось ~час: длинные задачи уже рискованны, короткие — ок с чекпоинтом.'
             : urg.level === 'notice' ? 'Запас ~2 часа: можно работать, но планируй блок с запасом.'
-              : 'Запас большой — работай спокойно.',
+              : urg.level === 'unknown' ? 'График на сайте ещё не опубликован — работай с периодическими чекпоинтами.'
+                : 'Запас большой — работай спокойно.',
   };
 }
 
@@ -176,7 +182,7 @@ server.tool(
 
     const payload = { task, estimated_minutes, buffer_minutes, queue };
 
-    if (!st || st.mode === 'no_info') {
+    if (!st || st.mode === 'no-info' || st.mode === 'no_info') {
       Object.assign(payload, {
         fits: true,
         caveat: 'График неизвестен — отключения маловероятны, но данные не подтверждены. Всё равно делай чекпоинты.',

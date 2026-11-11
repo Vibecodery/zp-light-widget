@@ -1,8 +1,15 @@
 'use strict';
 /* Тест MCP-сервера: шлёт initialize → tools/list → tools/call через stdio. */
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const defaultFixture = path.join(__dirname, 'fixtures', 'outage.html');
 const nowArg = process.argv[2] || '';
+const mockEnv = process.env.ZP_WIDGET_MOCK
+  || (nowArg && fs.existsSync(defaultFixture) ? defaultFixture : '');
 const calls = [
   { id: 10, method: 'tools/call', params: { name: 'get_outage_status', arguments: {} } },
   { id: 11, method: 'tools/call', params: { name: 'plan_work_block', arguments: { task: 'refactor auth module + tests', estimated_minutes: 45 } } },
@@ -10,10 +17,10 @@ const calls = [
   { id: 13, method: 'tools/call', params: { name: 'list_power_windows', arguments: { min_minutes: 60 } } },
 ];
 
-const child = spawn(process.execPath, ['server.js'], {
+const child = spawn(process.execPath, [path.join(__dirname, 'server.js')], {
   env: {
     ...process.env,
-    ZP_WIDGET_MOCK: './fixtures/outage.html',
+    ...(mockEnv ? { ZP_WIDGET_MOCK: mockEnv } : {}),
     ...(nowArg ? { ZP_WIDGET_NOW: nowArg } : {}),
   },
   stdio: ['pipe', 'pipe', 'pipe'],

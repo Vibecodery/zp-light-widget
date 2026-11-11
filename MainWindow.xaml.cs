@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Security;
 using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -26,7 +28,7 @@ public partial class MainWindow : Window
     private bool _online;
     private string? _error;
     private DateTime? _fetchedAt;
-    private bool _tlsLenient;
+    private bool _cleanedUp;
     private readonly HashSet<string> _notified = new();
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _refreshSignal = new(0, 1);
@@ -309,6 +311,60 @@ public partial class MainWindow : Window
         }
     }
 
+    private const long MaxLogBytes = 256 * 1024;
+    private const long MaxHttpBytes = 4 * 1024 * 1024;
+
+    private static readonly HttpClient SharedHttp = CreateHttpClient();
+
+    private static HttpClient CreateHttpClient()
+    {
+        var handler = new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+            SslOptions = new SslClientAuthenticationOptions
+            {
+                RemoteCertificateValidationCallback = ValidateZoeCertificate,
+            },
+        };
+        var client = new HttpClient(handler)
+        {
+            Timeout = TimeSpan.FromSeconds(15),
+            MaxResponseContentBufferSize = MaxHttpBytes,
+        };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("ZpLightWidget/1.1 (+zoe.com.ua outage schedule reader)");
+        client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("uk-UA,uk;q=0.9");
+        return client;
+    }
+
+    /** Дозволяємо або валідний сертифікат, або неповний ланцюг (PartialChain) тільки для чинного сертифіката zoe.com.ua від відомого CA. */
+    private static bool ValidateZoeCertificate(object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors sslPolicyErrors)
+    {
+        if (sslPolicyErrors == SslPolicyErrors.None) return true;
+        if ((sslPolicyErrors & ~SslPolicyErrors.RemoteCertificateChainErrors) != SslPolicyErrors.None)
+            return false; // забороняємо NameMismatch та NotAvailable
+        if (certificate is not X509Certificate2 cert2) return false;
+        var now = DateTime.Now;
+        if (now < cert2.NotBefore || now > cert2.NotAfter) return false;
+        if (!cert2.Subject.Contains("zoe.com.ua", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!cert2.Issuer.Contains("Certum", StringComparison.OrdinalIgnoreCase)
+            && !cert2.Issuer.Contains("Asseco", StringComparison.OrdinalIgnoreCase)
+            && !cert2.Issuer.Contains("Let's Encrypt", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (chain != null)
+        {
+            foreach (var status in chain.ChainStatus)
+            {
+                const X509ChainStatusFlags allowed = X509ChainStatusFlags.PartialChain
+                    | X509ChainStatusFlags.UntrustedRoot
+                    | X509ChainStatusFlags.RevocationStatusUnknown
+                    | X509ChainStatusFlags.OfflineRevocation;
+                if ((status.Status & ~allowed) != X509ChainStatusFlags.NoError)
+                    return false;
+            }
+        }
+        return true;
+    }
+
     private static void EvLog(string line)
     {
         Console.WriteLine("[ev] " + line);
@@ -316,7 +372,14 @@ public partial class MainWindow : Window
         {
             var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ZpLightWidget");
             Directory.CreateDirectory(dir);
-            File.AppendAllText(Path.Combine(dir, "events-debug.log"), $"{DateTime.Now:HH:mm:ss.fff} {line}\n");
+            var logPath = Path.Combine(dir, "events-debug.log");
+            var fi = new FileInfo(logPath);
+            if (fi.Exists && fi.Length > MaxLogBytes)
+            {
+                var bak = logPath + ".old";
+                File.Move(logPath, bak, overwrite: true);
+            }
+            File.AppendAllText(logPath, $"{DateTime.Now:HH:mm:ss.fff} {line}\n");
         }
         catch { }
     }
@@ -345,11 +408,24 @@ public partial class MainWindow : Window
 
     private void Cleanup()
     {
+        if (_cleanedUp) return;
+        _cleanedUp = true;
         _cts.Cancel();
         _notifTimer.Stop();
         _uiTimer.Stop();
-        try { Native.UnregisterHotKeyId(Hwnd, HOTKEY_ID); } catch { /* вікно може бути знищено */ }
+        _calmTimer.Stop();
+        try
+        {
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                Native.UnregisterHotKeyId(hwnd, HOTKEY_ID);
+                Native.UnregisterHotKeyId(hwnd, HOTKEY_MINI_ID);
+            }
+        }
+        catch { /* вікно може бути знищено */ }
         _tray?.Dispose();
+        _tray = null;
         _cfg.Save();
     }
 
@@ -401,49 +477,16 @@ public partial class MainWindow : Window
         {
             try
             {
-                return await GetAsync(!_tlsLenient, ct);
+                var bytes = await SharedHttp.GetByteArrayAsync(OutageParser.OutageUrl, ct);
+                return Encoding.UTF8.GetString(bytes);
             }
             catch (Exception ex)
             {
-                if (IsTlsError(ex) && !_tlsLenient)
-                {
-                    // Неповний ланцюг сертифікатів zoe.com.ua (як у zoe-bot): читаємо без перевірки
-                    _tlsLenient = true;
-                    try { return await GetAsync(false, ct); }
-                    catch (Exception e2) { last = e2; }
-                }
-                else
-                {
-                    last = ex;
-                }
+                last = ex;
                 try { await Task.Delay(1200 * attempt, ct); } catch (OperationCanceledException) { break; }
             }
         }
         throw last ?? new Exception("fetch failed");
-    }
-
-    private static bool IsTlsError(Exception ex)
-    {
-        for (var e = ex; e != null; e = e.InnerException)
-        {
-            if (e is AuthenticationException) return true;
-            var msg = e.Message;
-            if (msg.Contains("certificate", StringComparison.OrdinalIgnoreCase)
-                || msg.Contains("SSL", StringComparison.OrdinalIgnoreCase)
-                || msg.Contains("TLS", StringComparison.OrdinalIgnoreCase)) return true;
-        }
-        return false;
-    }
-
-    private static async Task<string> GetAsync(bool verify, CancellationToken ct)
-    {
-        using var handler = new HttpClientHandler();
-        if (!verify) handler.ServerCertificateCustomValidationCallback = (_, _, _, _) => true;
-        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("ZpLightWidget/1.1 (+zoe.com.ua outage schedule reader)");
-        http.DefaultRequestHeaders.AcceptLanguage.ParseAdd("uk-UA,uk;q=0.9");
-        var bytes = await http.GetByteArrayAsync(OutageParser.OutageUrl, ct);
-        return Encoding.UTF8.GetString(bytes);
     }
 
     // ── Сповіщення ──────────────────────────────────────────────────────────
@@ -852,7 +895,9 @@ public partial class MainWindow : Window
         topItem.CheckedChanged += (_, _) => SetTop(topItem.Checked);
         menu.Items.Add(topItem);
         menu.Items.Add(new WinForms.ToolStripMenuItem("Сповіщення про відключення", null, (_, _) => SetNotify(!_cfg.Notify)) { Checked = _cfg.Notify });
-        menu.Items.Add(new WinForms.ToolStripMenuItem("Автозапуск із Windows", null, (_, _) => SetAutostart(!_cfg.Autostart)) { Checked = _cfg.Autostart });
+        var autostartNow = Config.GetAutostart();
+        _cfg.Autostart = autostartNow;
+        menu.Items.Add(new WinForms.ToolStripMenuItem("Автозапуск із Windows", null, (_, _) => SetAutostart(!Config.GetAutostart())) { Checked = autostartNow });
         menu.Items.Add(new WinForms.ToolStripMenuItem($"Не заважати в іграх{(_hotkeyRegistered ? " (Ctrl+Alt+L)" : "")}", null, (_, _) => ToggleGameMode()) { Checked = _cfg.GameMode });
         menu.Items.Add(new WinForms.ToolStripMenuItem($"Міні-режим{(_miniHotkeyRegistered ? " (Ctrl+Alt+M)" : "")}", null, (_, _) => ToggleMiniMode()) { Checked = _cfg.MiniMode });
         menu.Items.Add(new WinForms.ToolStripSeparator());
@@ -914,7 +959,10 @@ public partial class MainWindow : Window
     {
         int t = Math.Clamp(_cfg.CardTransparency, 10, 80);
         byte a = (byte)Math.Round(255 * (1 - t / 100.0));
-        Card.Background = new SolidColorBrush(Color.FromArgb(a, 0x12, 0x19, 0x2F));
+        var brush = new SolidColorBrush(Color.FromArgb(a, 0x12, 0x19, 0x2F));
+        brush.Freeze();
+        Card.Background = brush;
+        MiniCard.Background = brush;
     }
 
     private void SyncSettingsUI()

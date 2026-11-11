@@ -16,27 +16,29 @@ const DAY_MS = 86400000;
 
 function pad(n) { return String(n).padStart(2, '0'); }
 
-/** {month, day} -> зміщення у днях відносно базової дати (без року, з переходом грудень→січень) */
-function dayOffset(base, md) {
-  const baseIdx = base.month * 31 + base.day;
-  const idx = md.month * 31 + md.day;
-  let diff = idx - baseIdx;
-  if (diff > 200) diff -= 372;      // січень після грудня
-  if (diff < -200) diff += 372;
-  return diff;
+/** {month, day} -> зміщення у календарних днях відносно базової дати (з урахуванням реальної довжини місяців та переходу грудень→січень) */
+function dayOffset(base, md, refYear = 2026) {
+  const baseUtc = Date.UTC(refYear, base.month - 1, base.day);
+  let bestDiff = Infinity;
+  for (let y = refYear - 1; y <= refYear + 1; y++) {
+    const candUtc = Date.UTC(y, md.month - 1, md.day);
+    const diff = Math.round((candUtc - baseUtc) / DAY_MS);
+    if (Math.abs(diff) < Math.abs(bestDiff)) bestDiff = diff;
+  }
+  return bestDiff;
 }
 
 /**
  * Зі списку постів (у порядку сторінки — найновіші перші) будує карту днів.
  * Повертає: Map offset(число днів від «опорного» дня) -> { noSchedule, intervals, title }
  */
-function buildDays(posts, queue) {
+function buildDays(posts, queue, refYear = 2026) {
   const days = new Map();
+  const ref = posts.find((p) => !p.business && p.date);
   for (const post of posts) {
     if (post.business) continue;
     // offset відносно найпершого (найновішого) датованого поста; недатований = 0
-    const ref = posts.find((p) => !p.business && p.date);
-    const offset = post.date && ref && ref.date ? dayOffset(ref.date, post.date) : 0;
+    const offset = post.date && ref && ref.date ? dayOffset(ref.date, post.date, refYear) : 0;
     if (offset < -2 || offset > 7) continue; // архів не цікавить (від'ємні — «вчора», бо найновіший пост може бути на завтра)
     if (days.has(offset)) continue;         // найновіший пост дня вже збережено
     days.set(offset, {
@@ -51,11 +53,11 @@ function buildDays(posts, queue) {
   return days;
 }
 
-function findPostForDay(posts, queue, targetOffset) {
+function findPostForDay(posts, queue, targetOffset, refYear = 2026) {
   const ref = posts.find((p) => !p.business && p.date);
   for (const post of posts) {
     if (post.business) continue;
-    if (post.date && ref && ref.date && dayOffset(ref.date, post.date) !== targetOffset) continue;
+    if (post.date && ref && ref.date && dayOffset(ref.date, post.date, refYear) !== targetOffset) continue;
     if (!post.date && targetOffset !== 0) continue;
     return post;
   }
@@ -68,6 +70,7 @@ function findPostForDay(posts, queue, targetOffset) {
  *  mode: 'loading' | 'no-info' | 'calm' | 'armed' | 'off'
  */
 function computeState(posts, queue, now = new Date(), nowOverride = null) {
+  const refYear = now.getFullYear();
   const nowMd = nowOverride
     ? nowOverride
     : { month: now.getMonth() + 1, day: now.getDate() };
@@ -78,16 +81,16 @@ function computeState(posts, queue, now = new Date(), nowOverride = null) {
   // Знайти, який offset відповідає «сьогодні» на ПК
   let todayOffset = 0;
   if (refPost && refPost.date) {
-    const newestOffsetFromPc = dayOffset(refPost.date, nowMd); // 0 => найновіший пост — сьогодні
+    const newestOffsetFromPc = dayOffset(refPost.date, nowMd, refYear); // 0 => найновіший пост — сьогодні
     if (newestOffsetFromPc === 0) todayOffset = 0;
     else if (newestOffsetFromPc === -1) todayOffset = -1; // найновіший пост — «завтра»
-    else if (consumerPosts.some((p) => p.date && dayOffset(p.date, nowMd) === 0)) {
+    else if (consumerPosts.some((p) => p.date && dayOffset(p.date, nowMd, refYear) === 0)) {
       // серед постів є рівно «сьогодні» — беремо його
-      todayOffset = dayOffset(refPost.date, nowMd);
+      todayOffset = dayOffset(refPost.date, nowMd, refYear);
     } else todayOffset = 0; // зсув годинника/рік — вважаємо найновіший пост сьогоднішнім
   }
 
-  const days = buildDays(posts, queue);
+  const days = buildDays(posts, queue, refYear);
   const today = days.get(todayOffset) || null;
   const tomorrow = days.get(todayOffset + 1) || null;
 
@@ -96,7 +99,7 @@ function computeState(posts, queue, now = new Date(), nowOverride = null) {
   // Поточний інтервал (світла немає)
   if (today && today.intervals) {
     for (const iv of today.intervals) {
-      if (nowMin >= iv.start && nowMin < iv.end) {
+      if (nowMin >= iv.start && nowMin < iv.end && iv.end > iv.start) {
         return {
           mode: 'off',
           theme: 'off',
@@ -123,9 +126,11 @@ function computeState(posts, queue, now = new Date(), nowOverride = null) {
   }
 
   if (nextStart) {
-    let target = new Date(now);
-    if (nextStart.dayOffset !== todayOffset) target = new Date(now.getTime() + DAY_MS);
-    target.setHours(Math.floor(nextStart.startMin / 60) % 24, nextStart.startMin % 60, 0, 0);
+    const isTomorrow = nextStart.dayOffset !== todayOffset;
+    const dayStart = new Date(now);
+    dayStart.setHours(0, 0, 0, 0);
+    if (isTomorrow) dayStart.setDate(dayStart.getDate() + 1);
+    const target = new Date(dayStart.getTime() + nextStart.startMin * 60000);
     const remainingSec = Math.max(0, Math.round((target - now) / 1000));
 
     // прогрес кільця: частка «спокійного» вікна, що минула (від кінця попереднього інтервалу/початку доби)
@@ -134,11 +139,10 @@ function computeState(posts, queue, now = new Date(), nowOverride = null) {
       const prev = [...today.intervals].reverse().find((iv) => iv.end <= nowMin);
       if (prev) windowStart = prev.end;
     }
-    const windowEnd = nextStart.dayOffset !== todayOffset ? 1440 : nextStart.startMin;
+    const windowEnd = isTomorrow ? 1440 : nextStart.startMin;
     const span = Math.max(1, windowEnd - windowStart);
     const ringProgress = Math.min(1, Math.max(0, (nowMin - windowStart) / span));
 
-    const isTomorrow = nextStart.dayOffset !== todayOffset;
     return {
       mode: 'armed',
       theme: remainingSec <= 15 * 60 ? 'soon' : 'armed',

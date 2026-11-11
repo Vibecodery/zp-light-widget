@@ -33,7 +33,11 @@ public sealed class Config
         try
         {
             var cfg = JsonSerializer.Deserialize<Config>(File.ReadAllText(FilePath));
-            if (cfg != null) return cfg;
+            if (cfg != null)
+            {
+                cfg.Autostart = GetAutostart();
+                return cfg;
+            }
         }
         catch { /* немає файлу — дефолти */ }
 
@@ -44,11 +48,11 @@ public sealed class Config
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 "zp-light-widget", "config.json");
             var old = JsonSerializer.Deserialize<OldConfig>(File.ReadAllText(oldPath));
-            if (old?.Queue != null) return new Config { Queue = old.Queue, Notify = old.Notify, AlwaysOnTop = old.AlwaysOnTop };
+            if (old?.Queue != null) return new Config { Queue = old.Queue, Notify = old.Notify, AlwaysOnTop = old.AlwaysOnTop, Autostart = GetAutostart() };
         }
         catch { /* не страшно */ }
 
-        return new Config();
+        return new Config { Autostart = GetAutostart() };
     }
 
     public void Save()
@@ -56,7 +60,9 @@ public sealed class Config
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            var tmp = $"{FilePath}.{Environment.ProcessId}.tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(tmp, FilePath, overwrite: true);
         }
         catch { /* диск/права — переживаємо */ }
     }

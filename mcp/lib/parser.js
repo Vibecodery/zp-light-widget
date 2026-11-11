@@ -25,10 +25,15 @@ const NAMED_ENTITIES = {
   mdash: '—', ndash: '–', laquo: '«', raquo: '»', hellip: '…', rsquo: '’', lsquo: '‘',
 };
 
+function safeCodePoint(cp, fallback) {
+  if (!Number.isInteger(cp) || cp < 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return fallback;
+  return String.fromCodePoint(cp);
+}
+
 function decodeEntities(s) {
   return s
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (m, h) => safeCodePoint(parseInt(h, 16), m))
+    .replace(/&#(\d+);/g, (m, d) => safeCodePoint(parseInt(d, 10), m))
     .replace(/&([a-z]+);/gi, (m, name) => NAMED_ENTITIES[name.toLowerCase()] ?? m);
 }
 
@@ -45,7 +50,7 @@ function stripTags(html) {
 
 function parseMinutes(hh, mm) {
   const h = parseInt(hh, 10), m = parseInt(mm, 10);
-  if (h > 24 || m > 59) return null;
+  if (h > 24 || m > 59 || (h === 24 && m > 0)) return null;
   return h * 60 + m; // 24:00 -> 1440
 }
 
@@ -66,11 +71,50 @@ function parseQueueLine(rawLine) {
   return { queue, ranges };
 }
 
+function normalizeRanges(ranges) {
+  const sorted = [...ranges].sort((a, b) => (a.start !== b.start ? a.start - b.start : a.end - b.end));
+  const merged = [];
+  for (const r of sorted) {
+    if (merged.length > 0 && r.start <= merged[merged.length - 1].end) {
+      merged[merged.length - 1].end = Math.max(merged[merged.length - 1].end, r.end);
+    } else {
+      merged.push({ start: r.start, end: r.end });
+    }
+  }
+  return merged;
+}
+
 function titleDate(title) {
   const m = TITLE_DATE_RE.exec(title);
   if (!m) return null;
+  const day = parseInt(m[1], 10);
+  if (day < 1 || day > 31) return null;
   const month = MONTHS[m[2].toLowerCase()];
-  return { day: parseInt(m[1], 10), month };
+  return { day, month };
+}
+
+/** Витягує вміст <div class="...content..."> з урахуванням вкладених <div>...</div>. */
+function extractContentDiv(body) {
+  const openRe = /<div[^>]+class\s*=\s*["'][^"']*\bcontent\b[^"']*["'][^>]*>/i;
+  const openMatch = openRe.exec(body);
+  if (!openMatch) return null;
+  const contentStart = openMatch.index + openMatch[0].length;
+  const divTagRe = /<\/?div\b[^>]*>/gi;
+  divTagRe.lastIndex = contentStart;
+  let depth = 1;
+  let tm;
+  while ((tm = divTagRe.exec(body)) !== null) {
+    const raw = tm[0];
+    const isClose = raw.startsWith('</');
+    const selfClosing = !isClose && raw.endsWith('/>');
+    if (isClose) {
+      depth--;
+      if (depth === 0) return body.slice(contentStart, tm.index);
+    } else if (!selfClosing) {
+      depth++;
+    }
+  }
+  return body.slice(contentStart);
 }
 
 /** Усі статті сторінки (найновіші — першими, як на сайті). */
@@ -85,9 +129,9 @@ function parsePosts(html) {
 
     const hM = /<h2[^>]*>([\s\S]*?)<\/h2>/i.exec(body);
     const title = hM ? stripTags(hM[1]).replace(/\s+/g, ' ').trim() : '';
-    const cM = /<div[^>]+class\s*=\s*["'][^"']*\bcontent\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i.exec(body);
-    const text = cM
-      ? stripTags(cM[1]).split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')
+    const contentHtml = extractContentDiv(body);
+    const text = contentHtml
+      ? stripTags(contentHtml).split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')
       : '';
 
     const upperTitle = title.toUpperCase();
@@ -99,7 +143,12 @@ function parsePosts(html) {
     const queues = {};
     for (const line of text.split('\n')) {
       const q = parseQueueLine(line);
-      if (q && !(q.queue in queues)) queues[q.queue] = q.ranges;
+      if (!q) continue;
+      if (q.queue in queues) queues[q.queue].push(...q.ranges);
+      else queues[q.queue] = [...q.ranges];
+    }
+    for (const k of Object.keys(queues)) {
+      queues[k] = normalizeRanges(queues[k]);
     }
 
     posts.push({
